@@ -1,28 +1,81 @@
 package com.example.scaffoldapp
 
-
-// package com.example.jsrunner
-
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
 
+    private var pageReady = false
+    private var pendingScript: String? = null
+
+    // Opens the system file picker and returns the selected file's URI.
+    private val pickJsFile = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) {
+            Toast.makeText(this, "No file selected", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+
+        readAndRunScript(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        webView = WebView(this)
-        setContentView(webView)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
 
-        // JavaScript must be enabled before evaluating scripts.
-        webView.settings.javaScriptEnabled = true
+        val chooseButton = Button(this).apply {
+            text = "Choose JavaScript file"
+            setOnClickListener {
+                // "*/*" ensures .js files are selectable on all file managers.
+                pickJsFile.launch(arrayOf("*/*"))
+            }
+        }
 
-        // Load a blank page so the WebView has a JavaScript context.
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    pageReady = true
+
+                    // Run a script selected before the page finished loading.
+                    pendingScript?.let { script ->
+                        pendingScript = null
+                        executeScript(script)
+                    }
+                }
+            }
+        }
+
+        root.addView(chooseButton)
+
+        root.addView(
+            webView,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        setContentView(root)
+
+        // Create a blank page with a JavaScript context.
         webView.loadDataWithBaseURL(
             null,
             "<html><body></body></html>",
@@ -30,33 +83,36 @@ class MainActivity : AppCompatActivity() {
             "UTF-8",
             null
         )
-
-        webView.post {
-            runScriptFromFile()
-        }
     }
 
-    private fun runScriptFromFile() {
-        // Android/data/<package>/files/script.js
-        val scriptFile = File(getExternalFilesDir(null), "script.js")
-
-        if (!scriptFile.exists()) {
+    private fun readAndRunScript(uri: Uri) {
+        val script = try {
+            contentResolver.openInputStream(uri)
+                ?.bufferedReader()
+                ?.use { it.readText() }
+        } catch (e: Exception) {
             Toast.makeText(
                 this,
-                "Missing file: ${scriptFile.absolutePath}",
+                "Could not read file: ${e.message}",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
 
-        val script = try {
-            scriptFile.readText()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Read error: ${e.message}", Toast.LENGTH_LONG).show()
+        if (script.isNullOrBlank()) {
+            Toast.makeText(this, "The selected file is empty", Toast.LENGTH_SHORT).show()
             return
         }
 
-        // evaluateJavascript runs the code in the loaded page.
+        if (pageReady) {
+            executeScript(script)
+        } else {
+            pendingScript = script
+        }
+    }
+
+    private fun executeScript(script: String) {
+        // evaluateJavascript executes the code in the loaded page.
         webView.evaluateJavascript(script) { result ->
             Toast.makeText(
                 this,
@@ -71,6 +127,3 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
-
-
-
