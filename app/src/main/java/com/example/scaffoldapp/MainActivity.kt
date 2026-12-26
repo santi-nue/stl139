@@ -1,7 +1,7 @@
 package com.example.scaffoldapp
 
 
-# package com.example.jsrunner
+// package com.example.jsrunner
 
 import android.os.Bundle
 import android.webkit.WebView
